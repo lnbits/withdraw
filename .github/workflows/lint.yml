@@ -8,3 +8,8 @@ on:
 jobs:
   lint:
     uses: lnbits/lnbits/.github/workflows/lint.yml@dev
+
+  test:
+    uses: lnbits/lnbits/.github/workflows/make.yml@dev
+    with:
+      make: test
