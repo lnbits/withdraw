@@ -4,8 +4,9 @@ from http import HTTPStatus
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, StreamingResponse
 from lnbits.core.models import User
-from lnbits.decorators import check_user_exists
+from lnbits.decorators import check_access_token, check_user_exists
 from lnbits.helpers import template_renderer
+from pydantic import UUID4
 
 from .crud import chunks, get_withdraw_link
 from .helpers import create_lnurl
@@ -26,13 +27,22 @@ async def index(request: Request, user: User = Depends(check_user_exists)):
 
 
 @withdraw_ext_generic.get("/{link_id}", response_class=HTMLResponse)
-async def display(request: Request, link_id):
+async def display(
+    request: Request,
+    link_id: str,
+    access_token: str | None = Depends(check_access_token),
+    usr: UUID4 | None = None,
+):
     link = await get_withdraw_link(link_id, 0)
 
     if not link:
         raise HTTPException(
             status_code=HTTPStatus.NOT_FOUND, detail="Withdraw link does not exist."
         )
+
+    if link.is_unique and link.uses > 1:
+        user = await check_user_exists(request, access_token, usr)
+        _check_link_owner(link, user)
 
     try:
         lnurl = create_lnurl(link, request)
@@ -167,8 +177,12 @@ async def _get_owned_withdraw_link(link_id: str, user: User) -> WithdrawLink:
         raise HTTPException(
             status_code=HTTPStatus.NOT_FOUND, detail="Withdraw link does not exist."
         )
+    _check_link_owner(link, user)
+    return link
+
+
+def _check_link_owner(link: WithdrawLink, user: User) -> None:
     if link.wallet not in user.wallet_ids:
         raise HTTPException(
             status_code=HTTPStatus.FORBIDDEN, detail="Not your withdraw link."
         )
-    return link

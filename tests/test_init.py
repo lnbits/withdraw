@@ -119,3 +119,43 @@ async def test_exports_require_owner_and_issued_voucher_stays_public(
     response = await http_client.get(f"/withdraw/api/v1/lnurl/{link.unique_hash}")
     assert response.status_code == 200
     assert response.json()["tag"] == "withdrawRequest"
+
+
+@pytest.mark.anyio
+async def test_unique_batch_display(client, link, monkeypatch):
+    http_client, _ = client
+    monkeypatch.setattr(views, "get_withdraw_link", AsyncMock(return_value=link))
+    renderer = Mock()
+    renderer.TemplateResponse.return_value = HTMLResponse("QR")
+    monkeypatch.setattr(views, "withdraw_renderer", lambda: renderer)
+    path = f"/withdraw/{link.id}"
+
+    link.uses = 2
+    link.usescsv = "0,1"
+    assert (await http_client.get(path)).status_code == 200
+    link.is_unique = True
+    assert (await http_client.get(path)).status_code == 401
+
+    user = SimpleNamespace(id="user", wallet_ids=["other"])
+    monkeypatch.setattr(
+        decorators, "_get_account_from_token", AsyncMock(return_value=user)
+    )
+    monkeypatch.setattr(decorators, "_check_user_access", AsyncMock())
+    monkeypatch.setattr(
+        decorators, "get_user_from_account", AsyncMock(return_value=user)
+    )
+    headers = {"Authorization": "Bearer session"}
+    assert (await http_client.get(path, headers=headers)).status_code == 403
+    user.wallet_ids = [link.wallet]
+    assert (await http_client.get(path, headers=headers)).status_code == 200
+
+    voucher_url = renderer.TemplateResponse.call_args.args[1]["lnurl_url"]
+    monkeypatch.setattr(
+        views_lnurl, "get_withdraw_link_by_hash", AsyncMock(return_value=link)
+    )
+    response = await http_client.get(voucher_url)
+    assert response.json()["tag"] == "withdrawRequest"
+
+    link.uses = 1
+    link.usescsv = "0"
+    assert (await http_client.get(path)).status_code == 200
