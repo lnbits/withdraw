@@ -138,11 +138,10 @@ async def api_lnurl_callback(
     if not id_unique_hash and link.is_unique:
         return LnurlErrorResponse(reason="id_unique_hash is required for this link.")
 
-    if id_unique_hash:
-        if check_unique_link(link, id_unique_hash):
-            await remove_unique_withdraw_link(link, id_unique_hash)
-        else:
+    if id_unique_hash and not await remove_unique_withdraw_link(link, id_unique_hash):
+        if not check_unique_link(link, id_unique_hash):
             return LnurlErrorResponse(reason="id_unique_hash not found.")
+        return LnurlErrorResponse(reason="Withdraw link changed. Please try again.")
 
     # Create a record with the id_unique_hash or unique_hash, if it already exists,
     # raise an exception thus preventing the same LNURL from being processed twice.
@@ -180,6 +179,7 @@ def check_unique_link(link: WithdrawLink, unique_hash: str) -> bool:
     return any(
         unique_hash == shortuuid.uuid(name=link.id + link.unique_hash + x.strip())
         for x in link.usescsv.split(",")
+        if x.strip()
     )
 
 

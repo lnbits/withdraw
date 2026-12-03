@@ -97,20 +97,34 @@ async def get_withdraw_links(
     return PaginatedWithdraws(data=links, total=int(result2.total))
 
 
-async def remove_unique_withdraw_link(link: WithdrawLink, unique_hash: str) -> None:
+async def remove_unique_withdraw_link(link: WithdrawLink, unique_hash: str) -> bool:
+    numbers = [x.strip() for x in link.usescsv.split(",") if x.strip()]
     unique_links = [
-        x.strip()
-        for x in link.usescsv.split(",")
-        if unique_hash != shortuuid.uuid(name=link.id + link.unique_hash + x.strip())
+        number
+        for number in numbers
+        if unique_hash != shortuuid.uuid(name=link.id + link.unique_hash + number)
     ]
-    link.usescsv = ",".join(unique_links)
-    await update_withdraw_link(link)
+    if len(unique_links) == len(numbers):
+        return False
+
+    result = await db.execute(
+        """
+        UPDATE withdraw.withdraw_link SET usescsv = :remaining
+        WHERE id = :id AND usescsv = :previous
+        """,
+        {"id": link.id, "previous": link.usescsv, "remaining": ",".join(unique_links)},
+    )
+    return result.rowcount == 1
 
 
 async def increment_withdraw_link(link: WithdrawLink) -> None:
-    link.used = link.used + 1
-    link.open_time = int(datetime.now().timestamp())
-    await update_withdraw_link(link)
+    await db.execute(
+        """
+        UPDATE withdraw.withdraw_link SET used = used + 1, open_time = :now
+        WHERE id = :id
+        """,
+        {"id": link.id, "now": int(datetime.now().timestamp())},
+    )
 
 
 async def update_withdraw_link(link: WithdrawLink) -> WithdrawLink:
