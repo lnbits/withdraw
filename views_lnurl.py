@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from lnbits.core.crud import update_payment
 from lnbits.core.models import Payment
 from lnbits.core.services import pay_invoice
+from lnbits.exceptions import PaymentError
 from lnbits.settings import settings
 from lnbits.utils.safe_http import SafeHttpClient
 from lnurl import (
@@ -27,6 +28,7 @@ from .crud import (
     get_withdraw_link_by_hash,
     increment_withdraw_link,
     remove_unique_withdraw_link,
+    restore_unique_withdraw_link,
 )
 from .helpers import min_max_withdrawable
 from .models import WithdrawLink
@@ -160,6 +162,15 @@ async def api_lnurl_callback(
             max_sat=max_withdrawable,
             extra={"tag": "withdraw", "withdrawal_link_id": link.id},
         )
+    except Exception as exc:
+        # A failed status means nothing was sent: give the voucher back.
+        failed = isinstance(exc, PaymentError) and exc.status == "failed"
+        if id_unique_hash and failed:
+            await restore_unique_withdraw_link(link, id_unique_hash)
+        await delete_hash_check(id_unique_hash or unique_hash)
+        return LnurlErrorResponse(reason=f"withdraw not working. {exc!s}")
+
+    try:
         await increment_withdraw_link(link)
         # If the payment succeeds, delete the record with the unique_hash.
         # TODO: we delete this now: "If it has unique_hash, do not delete to prevent
