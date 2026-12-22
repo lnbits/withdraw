@@ -117,6 +117,30 @@ async def remove_unique_withdraw_link(link: WithdrawLink, unique_hash: str) -> b
     return result.rowcount == 1
 
 
+async def restore_unique_withdraw_link(link: WithdrawLink, unique_hash: str) -> None:
+    number = next(
+        (
+            number.strip()
+            for number in link.usescsv.split(",")
+            if number.strip()
+            and unique_hash
+            == shortuuid.uuid(name=link.id + link.unique_hash + number.strip())
+        ),
+        None,
+    )
+    if number is None:
+        return
+    await db.execute(
+        """
+        UPDATE withdraw.withdraw_link
+        SET usescsv = CASE WHEN usescsv = '' THEN :number
+            ELSE usescsv || ',' || :number END
+        WHERE id = :id
+        """,
+        {"id": link.id, "number": number},
+    )
+
+
 async def increment_withdraw_link(link: WithdrawLink) -> None:
     await db.execute(
         """
